@@ -12,13 +12,12 @@ You can create, read, update, and delete products and orders through HTTP reques
 - Java 17
 - Spring Boot 4.1
 - Spring Data JPA + Hibernate
-- H2 Database
 - JUnit 5 + Mockito (for testing)
 - Maven
 
 ## How to run
 
-Make sure you have Java 17 and Maven installed.
+Make sure you have Java 17 and Maven installed, before try this!!!!!
 
 ```bash
 git clone https://github.com/bbtran991/springboot-shop-api.git
