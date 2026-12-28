@@ -1,7 +1,7 @@
 package com.shopapi.product;
 
 import org.springframework.stereotype.Service;
-
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
@@ -20,15 +20,27 @@ public class ProductService {
         return productRepository.findById(id).orElse(null);
     }
 
+
     public Product createProduct(Product product) {
-    if (product.getPrice() < 0) {
-        throw new IllegalArgumentException("Price cannot be negative.");
+        if (product.getPrice() == null) {
+            throw new IllegalArgumentException(
+                "Price cannot be null"
+            );
+        }
+
+        if (product.getPrice().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException(
+                "Price cannot be negative"
+            );
+        }
+
+        product.setPrice(product.getPrice());
+
+        product.setId(null);
+
+        return productRepository.save(product);
     }
 
-    product.setId(null);
-
-    return productRepository.save(product);
-    }
 
     public boolean deleteProduct(Integer id) {
         if (!productRepository.existsById(id)) {

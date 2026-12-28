@@ -1,6 +1,8 @@
 package com.shopapi.product;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 @Entity
 @Table(name = "products")
@@ -12,8 +14,8 @@ public class Product {
     @Column(nullable = false)
     private String name;
 
-    @Column(nullable = false)
-    private double price;
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal price;
 
     @Column(nullable = false)
     private int stockQuantity;
@@ -21,7 +23,7 @@ public class Product {
     public Product() {
     }
 
-    public Product(Integer id, String name, double price, int stockQuantity) {
+    public Product(Integer id, String name, BigDecimal price, int stockQuantity) {
         this.id = id;
         this.name = name;
         setPrice(price);
@@ -46,17 +48,45 @@ public class Product {
     }
 
 
-    public double getPrice() {
+    public BigDecimal getPrice() {
         return price;
     }
 
-    public void setPrice(double price) {
-        if (price < 0) {
-            throw new IllegalArgumentException("Price cannot be negative.");
-        }
 
-        this.price = price;
+public void setPrice(BigDecimal price) {
+    if (price == null) {
+        throw new IllegalArgumentException(
+            "Price cannot be null"
+        );
     }
+
+    if (price.compareTo(BigDecimal.ZERO) < 0) {
+        throw new IllegalArgumentException(
+            "Price cannot be negative"
+        );
+    }
+
+    BigDecimal normalizedPrice;
+
+    try {
+        normalizedPrice = price.setScale(
+            2, RoundingMode.UNNECESSARY
+        );
+    } catch (ArithmeticException e) {
+        throw new IllegalArgumentException(
+            "Price cannot have more than two decimal places"
+        );
+    }
+
+    if (normalizedPrice.precision() > 12) {
+        throw new IllegalArgumentException(
+            "Price exceeds maximum supported value"
+        );
+    }
+
+    this.price = normalizedPrice;
+}
+
 
 
     public int getStockQuantity() {
