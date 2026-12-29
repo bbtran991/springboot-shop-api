@@ -50,16 +50,16 @@ public class OrderService {
         return orderRepository.findById(id).orElse(null);
     }
 
-    public Order createOrder(Order order) {
-        order.setId(null);
+    // public Order createOrder(Order order) {
+    //     order.setId(null);
 
-        if (order.getStatus() == null
-                || order.getStatus().isBlank()) {
-            order.setStatus("PENDING");
-        }
+    //     if (order.getStatus() == null
+    //             || order.getStatus().isBlank()) {
+    //         order.setStatus("PENDING");
+    //     }
 
-        return orderRepository.save(order);
-    }
+    //     return orderRepository.save(order);
+    // }
 
     public Order updateOrderStatus(
             Integer id,
