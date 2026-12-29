@@ -3,6 +3,10 @@ package com.shopapi.order;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Collections;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Entity
 @Table(name = "orders")
@@ -30,6 +34,14 @@ public class Order {
 
     @Column(nullable = false)
     private String status;
+
+    @JsonIgnore
+    @OneToMany(
+        mappedBy = "order",
+        cascade = CascadeType.PERSIST,
+        fetch = FetchType.LAZY
+    )
+    private List<OrderItem> items = new ArrayList<>();
 
     public Order() {
     }
@@ -126,5 +138,26 @@ public class Order {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    @JsonIgnore
+    public List<OrderItem> getItems() {
+        return Collections.unmodifiableList(items);
+    }
+
+    public void addItem(OrderItem item) {
+        if (item == null || item.getOrder() != this) {
+            throw new IllegalArgumentException(
+                "Order item must belong to this order"
+            );
+        }
+
+        if (items.contains(item)) {
+            throw new IllegalArgumentException(
+                "Order item already exists"
+            );
+        }
+
+        items.add(item);
     }
 }
