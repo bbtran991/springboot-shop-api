@@ -31,12 +31,25 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
+import java.util.ArrayList;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
 @SpringBootTest
 @ActiveProfiles("integration")
 class PostgreSQLIntegrationTest {
+
+    private enum PurchaseResult {
+        SUCCESS,
+        OUT_OF_STOCK
+    }
 
     // ========================================
     // POSTGRESQL TESTCONTAINER CONFIGURATION
@@ -582,6 +595,217 @@ class PostgreSQLIntegrationTest {
         );
     }
 
+
+    @Test
+    void concurrentPurchase_twoCustomersOneProduct_preventsOverselling()
+            throws Exception {
+
+        Integer productId = insertProduct(
+            "Concurrent Test Product",
+            "19.99",
+            1
+        );
+
+        List<PurchaseResult> results =
+            executeConcurrentPurchases(
+                productId,
+                2
+            );
+
+        long successful = results.stream()
+            .filter(
+                result -> result == PurchaseResult.SUCCESS
+            )
+            .count();
+
+        long rejected = results.stream()
+            .filter(
+                result -> result == PurchaseResult.OUT_OF_STOCK
+            )
+            .count();
+
+        assertEquals(2, results.size());
+
+        assertEquals(1L, successful);
+        assertEquals(1L, rejected);
+
+        assertEquals(0, getStock(productId));
+
+        assertEquals(
+            1L,
+            countOrdersForProduct(productId)
+        );
+
+        assertEquals(
+            1L,
+            countSoldQuantity(productId)
+        );
+
+        System.out.println(
+            "=== TWO CUSTOMER CONCURRENCY TEST ==="
+        );
+
+        System.out.println(
+            "Successful orders: " + successful
+        );
+
+        System.out.println(
+            "Rejected orders: " + rejected
+        );
+
+        System.out.println(
+            "Remaining stock: " + getStock(productId)
+        );
+    }
+
+
+    @Test
+    void concurrentPurchase_oneHundredCustomersThreeProducts_preventsOverselling()
+            throws Exception {
+
+        int initialStock = 3;
+        int customers = 100;
+
+        Integer productId = insertProduct(
+            "iPhone Flash Sale Concurrency Test",
+            "799.99",
+            initialStock
+        );
+
+        List<PurchaseResult> results =
+            executeConcurrentPurchases(
+                productId,
+                customers
+            );
+
+        long successful = results.stream()
+            .filter(
+                result -> result == PurchaseResult.SUCCESS
+            )
+            .count();
+
+        long rejected = results.stream()
+            .filter(
+                result -> result == PurchaseResult.OUT_OF_STOCK
+            )
+            .count();
+
+        int remainingStock = getStock(productId);
+
+        long persistedOrders =
+            countOrdersForProduct(productId);
+
+        long soldQuantity =
+            countSoldQuantity(productId);
+
+        long oversoldQuantity = Math.max(
+            0L,
+            soldQuantity - initialStock
+        );
+
+        long accountedInventory =
+            remainingStock + soldQuantity;
+
+        // ========================================
+        // CONCURRENCY TEST METRICS
+        // ========================================
+
+        System.out.println(
+            "\n========== FLASH SALE RESULTS =========="
+        );
+
+        System.out.println(
+            "Concurrent customers: " + customers
+        );
+
+        System.out.println(
+            "Initial stock: " + initialStock
+        );
+
+        System.out.println(
+            "Successful purchases: " + successful
+        );
+
+        System.out.println(
+            "Out-of-stock rejections: " + rejected
+        );
+
+        System.out.println(
+            "Persisted orders: " + persistedOrders
+        );
+
+        System.out.println(
+            "Sold quantity: " + soldQuantity
+        );
+
+        System.out.println(
+            "Remaining stock: " + remainingStock
+        );
+
+        System.out.println(
+            "Oversold quantity: " + oversoldQuantity
+        );
+
+        System.out.println(
+            "Accounted inventory: " + accountedInventory
+        );
+
+        System.out.println(
+            "========================================\n"
+        );
+
+        // ========================================
+        // ACCEPTANCE CRITERIA
+        // ========================================
+
+        assertEquals(
+            customers,
+            results.size()
+        );
+
+        assertEquals(
+            3L,
+            successful
+        );
+
+        assertEquals(
+            97L,
+            rejected
+        );
+
+        assertEquals(
+            customers,
+            successful + rejected
+        );
+
+        assertEquals(
+            successful,
+            persistedOrders
+        );
+
+        assertEquals(
+            3L,
+            soldQuantity
+        );
+
+        assertEquals(
+            0,
+            remainingStock
+        );
+
+        assertEquals(
+            0L,
+            oversoldQuantity
+        );
+
+        assertEquals(
+            initialStock,
+            accountedInventory
+        );
+    }
+
+
+
     // ========================================
     // PART 3: TRANSACTION TEST HELPER METHODS
     // ========================================
@@ -661,4 +885,171 @@ class PostgreSQLIntegrationTest {
             )
         );
     }
+
+
+    private List<PurchaseResult> executeConcurrentPurchases(
+            Integer productId,
+            int customers
+    ) throws Exception {
+
+        ExecutorService executor =
+            Executors.newFixedThreadPool(customers);
+
+        CountDownLatch readyLatch =
+            new CountDownLatch(customers);
+
+        CountDownLatch startLatch =
+            new CountDownLatch(1);
+
+        List<Future<PurchaseResult>> futures =
+            new ArrayList<>();
+
+        List<PurchaseResult> results =
+            new ArrayList<>();
+
+        try {
+
+            for (int i = 0; i < customers; i++) {
+
+                final int customerId = i + 1;
+
+                Future<PurchaseResult> future =
+                    executor.submit(() -> {
+
+                        readyLatch.countDown();
+
+                        if (!startLatch.await(
+                                30, TimeUnit.SECONDS)) {
+
+                            throw new IllegalStateException(
+                                "Start gate timeout"
+                            );
+                        }
+
+                        CreateOrderRequest request =
+                            new CreateOrderRequest(
+                                customerId,
+                                List.of(
+                                    new CreateOrderItemRequest(
+                                        productId,
+                                        1
+                                    )
+                                )
+                            );
+
+                        try {
+
+                            orderService.placeOrder(request);
+
+                            return PurchaseResult.SUCCESS;
+
+                        } catch (
+                            InsufficientStockException exception
+                        ) {
+
+                            return PurchaseResult.OUT_OF_STOCK;
+                        }
+                    });
+
+                futures.add(future);
+            }
+
+            assertTrue(
+                readyLatch.await(30, TimeUnit.SECONDS),
+                "Not all workers were ready"
+            );
+
+            long startTime = System.nanoTime();
+
+            // Release all waiting workers.
+            startLatch.countDown();
+
+            long deadline =
+                System.nanoTime()
+                + TimeUnit.SECONDS.toNanos(60);
+
+            for (Future<PurchaseResult> future : futures) {
+
+                long remainingTime =
+                    deadline - System.nanoTime();
+
+                assertTrue(
+                    remainingTime > 0,
+                    "Concurrent purchase test timed out"
+                );
+
+                results.add(
+                    future.get(
+                        remainingTime,
+                        TimeUnit.NANOSECONDS
+                    )
+                );
+            }
+
+            long elapsedTime =
+                System.nanoTime() - startTime;
+
+            double elapsedMs =
+                elapsedTime / 1_000_000.0;
+
+            System.out.printf(
+                "Concurrent purchases: %d%n",
+                customers
+            );
+
+            System.out.printf(
+                "Total execution time: %.2f ms%n",
+                elapsedMs
+            );
+
+            return results;
+
+        } finally {
+
+            startLatch.countDown();
+
+            executor.shutdownNow();
+
+            assertTrue(
+                executor.awaitTermination(
+                    30,
+                    TimeUnit.SECONDS
+                ),
+                "Worker threads did not terminate"
+            );
+        }
+    }
+
+
+    private Long countOrdersForProduct(
+            Integer productId
+    ) {
+
+        return jdbcTemplate.queryForObject(
+            """
+            SELECT COUNT(DISTINCT order_id)
+            FROM order_items
+            WHERE product_id = ?
+            """,
+            Long.class,
+            productId
+        );
+    }
+
+    private Long countSoldQuantity(
+            Integer productId
+    ) {
+
+        return jdbcTemplate.queryForObject(
+            """
+            SELECT COALESCE(SUM(quantity), 0)
+            FROM order_items
+            WHERE product_id = ?
+            """,
+            Long.class,
+            productId
+        );
+    }
+
+
 }
