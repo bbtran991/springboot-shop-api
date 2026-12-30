@@ -71,3 +71,32 @@ test runs.
 - Results are from a local test environment.
 - No unprotected baseline comparison has been performed yet.
 - Sustained throughput and p95/p99 latency are not measured.
+
+## Unprotected Baseline Experiment
+
+The baseline experiment demonstrates a deterministic
+lost-update race condition using two concurrent
+transactions without explicit row locking.
+
+| Metric | Unprotected | Pessimistic Locking |
+|---|---:|---:|
+| Concurrent workers | 2 | 2 |
+| Initial stock | 1 | 1 |
+| Accepted claims/purchases | 2 | 1 |
+| Remaining stock | 0 | 0 |
+| Logical overselling | 1 | 0 |
+
+The experiment demonstrates that non-negative stock
+alone does not guarantee inventory consistency.
+
+The baseline simulates inventory claims rather than
+complete checkout operations and is not a performance
+benchmark.
+
+## Updated Test Suite
+
+- Total automated tests: 103
+- PostgreSQL integration tests: 15
+- Failures: 0
+- Errors: 0
+- Skipped: 0

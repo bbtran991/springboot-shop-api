@@ -805,6 +805,150 @@ class PostgreSQLIntegrationTest {
     }
 
 
+    @Test
+    void baseline_withoutLocking_demonstratesLostUpdate()
+            throws Exception {
+
+        Integer productId = insertProduct(
+            "Unprotected Baseline Product",
+            "19.99",
+            1
+        );
+
+        ExecutorService executor =
+            Executors.newFixedThreadPool(2);
+
+        CountDownLatch bothHaveRead =
+            new CountDownLatch(2);
+
+        CountDownLatch allowWrite =
+            new CountDownLatch(1);
+
+        try {
+            List<Future<Boolean>> futures =
+                new ArrayList<>();
+
+            for (int i = 0; i < 2; i++) {
+
+                futures.add(executor.submit(() -> {
+
+                    TransactionTemplate transaction =
+                        new TransactionTemplate(
+                            transactionManager
+                        );
+
+                    return transaction.execute(status -> {
+
+                        // Read inventory without a row lock.
+                        int stock = getStock(productId);
+
+                        // Both transactions must read
+                        // before either transaction writes.
+                        bothHaveRead.countDown();
+
+                        try {
+                            if (!allowWrite.await(
+                                    10, TimeUnit.SECONDS)) {
+
+                                throw new IllegalStateException(
+                                    "Write gate timeout"
+                                );
+                            }
+                        } catch (InterruptedException ex) {
+
+                            Thread.currentThread().interrupt();
+
+                            throw new IllegalStateException(ex);
+                        }
+
+                        if (stock < 1) {
+                            return false;
+                        }
+
+                        // Unsafe read-check-write operation.
+                        jdbcTemplate.update(
+                            """
+                            UPDATE products
+                            SET stock_quantity = ?
+                            WHERE id = ?
+                            """,
+                            stock - 1,
+                            productId
+                        );
+
+                        return true;
+                    });
+                }));
+            }
+
+            assertTrue(
+                bothHaveRead.await(10, TimeUnit.SECONDS),
+                "Both transactions must read inventory"
+            );
+
+            allowWrite.countDown();
+
+            long accepted = 0;
+
+            for (Future<Boolean> future : futures) {
+
+                if (Boolean.TRUE.equals(
+                        future.get(20, TimeUnit.SECONDS))) {
+
+                    accepted++;
+                }
+            }
+
+            int remainingStock = getStock(productId);
+
+            long logicalOversold =
+                Math.max(0L, accepted - 1);
+
+            System.out.println(
+                "\n===== UNPROTECTED BASELINE ====="
+            );
+
+            System.out.println("Initial stock: 1");
+            System.out.println("Purchase attempts: 2");
+
+            System.out.println(
+                "Accepted inventory claims: " + accepted
+            );
+
+            System.out.println(
+                "Remaining stock: " + remainingStock
+            );
+
+            System.out.println(
+                "Logical oversold quantity: " + logicalOversold
+            );
+
+            System.out.println(
+                "================================\n"
+            );
+
+            // Demonstrate that the unsafe algorithm
+            // accepts two claims for one available unit.
+            assertEquals(2L, accepted);
+            assertEquals(0, remainingStock);
+            assertEquals(1L, logicalOversold);
+
+        } finally {
+
+            allowWrite.countDown();
+
+            executor.shutdownNow();
+
+            assertTrue(
+                executor.awaitTermination(
+                    20, TimeUnit.SECONDS
+                )
+            );
+        }
+    }
+
+
+
 
     // ========================================
     // PART 3: TRANSACTION TEST HELPER METHODS
