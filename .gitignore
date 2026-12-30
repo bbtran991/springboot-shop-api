@@ -43,3 +43,6 @@ data/
 # Local database backups
 backups/
 *.dump
+
+# Local performance benchmark logs
+/logs/
