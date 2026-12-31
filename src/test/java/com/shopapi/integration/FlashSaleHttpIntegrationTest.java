@@ -36,6 +36,13 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.shopapi.order.OrderService;
+import com.shopapi.inventory.InventoryStrategy;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
+
 @Testcontainers
 @SpringBootTest(
     webEnvironment =
@@ -61,6 +68,12 @@ class FlashSaleHttpIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private OrderService orderService;
+
+    @Value("${shopapi.inventory.strategy:PESSIMISTIC}")
+    private InventoryStrategy expectedStrategy;
 
     // ========================================
     // HTTP RESULT MODEL
@@ -169,10 +182,28 @@ class FlashSaleHttpIntegrationTest {
     // ========================================
     // 100 CONCURRENT HTTP PURCHASE REQUESTS
     // ========================================
-
+    
     @Test
     void flashSale_oneHundredHttpRequests_preventsOverselling()
             throws Exception {
+        
+        Object target =
+            AopTestUtils.getUltimateTargetObject(orderService);
+
+        Object activeStrategy =
+            ReflectionTestUtils.getField(
+                target,
+                "inventoryStrategy"
+            );
+
+        assertEquals(
+            expectedStrategy,
+            activeStrategy
+        );
+
+        System.out.println(
+            "Active inventory strategy: " + activeStrategy
+        );
 
         int customers = 100;
         int initialStock = 3;

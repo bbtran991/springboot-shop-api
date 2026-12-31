@@ -21,12 +21,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import com.shopapi.inventory.InventoryStrategy;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+
+import org.springframework.beans.factory.annotation.Value;
+
 @Service
 public class OrderService {
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final OrderMapper orderMapper;
+    
+
+    @Value("${shopapi.inventory.strategy:PESSIMISTIC}")
+    private InventoryStrategy inventoryStrategy =
+            InventoryStrategy.PESSIMISTIC;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
 
     public OrderService(
             OrderRepository orderRepository,
@@ -169,7 +185,18 @@ public class OrderService {
             int quantity = entry.getValue();
 
             // Acquire a database row-level lock
-            Product product = productRepository
+            Product product;
+
+            if (inventoryStrategy == InventoryStrategy.ATOMIC) {
+
+                product = deductInventoryAtomically(
+                    productId,
+                    quantity
+                );
+
+            } else {
+
+                product = productRepository
                     .findByIdForUpdate(productId)
                     .orElseThrow(
                         () -> new ProductNotFoundException(
@@ -177,15 +204,16 @@ public class OrderService {
                         )
                     );
 
-            // Step 5: Validate available inventory
-            if (product.getStockQuantity() < quantity) {
+                if (product.getStockQuantity() < quantity) {
 
-                throw new InsufficientStockException(
-                    productId,
-                    quantity,
-                    product.getStockQuantity()
-                );
+                    throw new InsufficientStockException(
+                        productId,
+                        quantity,
+                        product.getStockQuantity()
+                    );
+                }
             }
+
 
             // Step 6: Create order item with price snapshot
             OrderItem orderItem = new OrderItem(
@@ -207,9 +235,13 @@ public class OrderService {
             );
 
             // Step 8: Deduct inventory
-            product.setStockQuantity(
-                product.getStockQuantity() - quantity
-            );
+            if (inventoryStrategy == InventoryStrategy.PESSIMISTIC) {
+
+                product.setStockQuantity(
+                    product.getStockQuantity() - quantity
+                );
+            }
+
         }
 
         // Step 9: Set the final order price
@@ -231,4 +263,52 @@ public class OrderService {
         // Step 11: Convert Entity to Response DTO
         return orderMapper.toResponse(savedOrder);
     }
+
+    // ========================================
+    // ATOMIC INVENTORY PROCESSING
+    // ========================================
+
+    private Product deductInventoryAtomically(
+            Integer productId,
+            int quantity
+    ) {
+
+        int affectedRows =
+            productRepository.deductStockAtomically(
+                productId,
+                quantity
+            );
+
+        Product product = productRepository
+            .findById(productId)
+            .orElseThrow(
+                () -> new ProductNotFoundException(
+                    productId
+                )
+            );
+
+        // Synchronize the managed entity with PostgreSQL
+        // after the native inventory update.
+        entityManager.refresh(product);
+
+        if (affectedRows == 0) {
+
+            throw new InsufficientStockException(
+                productId,
+                quantity,
+                product.getStockQuantity()
+            );
+        }
+
+        if (affectedRows != 1) {
+
+            throw new IllegalStateException(
+                "Unexpected inventory update result: "
+                + affectedRows
+            );
+        }
+
+        return product;
+    }
+
 }
