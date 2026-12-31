@@ -243,3 +243,57 @@ statements in the tested checkout scenario.
 End-to-end latency and throughput improvements have
 not yet been verified through post-optimization
 load testing.
+
+
+## Post-Optimization Performance Validation
+
+### Workload
+
+- 1,000 customers
+- 1,000 available units
+- 2,000 ms stagger window
+- Atomic inventory strategy
+- PostgreSQL 17.12
+- k6 local benchmark
+
+### Results
+
+| Metric | Before | After | Observed Improvement |
+|---|---:|---:|---:|
+| Hibernate SQL statements | 5 | 4 | 20.00% reduction |
+| Mean HTTP latency | 2680 ms | 2120 ms | 20.90% reduction |
+| p95 HTTP latency | 4970 ms | 3630 ms | 26.96% reduction |
+| p99 HTTP latency | 5120 ms | 3730 ms | 27.15% reduction |
+| Throughput | 139.21 req/s | 173.42 req/s | 24.57% increase |
+| Successful purchases | 1000 | 1000 | Preserved |
+| Oversold units | 0 | 0 | Preserved |
+| HTTP failure rate | 0% | 0% | Preserved |
+
+### Reliability Validation
+
+- 1,000 successful checkout requests.
+- 1,000 persisted orders.
+- Zero inventory overselling.
+- Zero network errors.
+- Zero request timeouts.
+- Zero server errors.
+- Zero unexpected responses.
+- 119 automated tests passed.
+
+### Conclusion
+
+Conditional Hibernate entity synchronization reduced
+redundant SQL statements while preserving transaction
+correctness and inventory consistency.
+
+The optimized implementation demonstrated improved
+latency and throughput in the observed benchmark.
+
+### Limitations
+
+Performance improvements represent preliminary local
+benchmark observations, not statistically established
+or production-level performance guarantees.
+
+The requests were staggered over a two-second window,
+rather than submitted simultaneously.

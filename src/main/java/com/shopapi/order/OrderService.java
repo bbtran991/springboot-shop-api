@@ -44,7 +44,7 @@ public class OrderService {
 
     private static final Logger log =
         LoggerFactory.getLogger(OrderService.class);
-    
+
 
     @Value("${shopapi.inventory.strategy:PESSIMISTIC}")
     private InventoryStrategy inventoryStrategy =
