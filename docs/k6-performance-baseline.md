@@ -150,3 +150,41 @@ Spring Boot transactional checkout.
   not sustained production throughput.
 - Additional repeated runs are required
   before making optimization claims.
+
+
+## Preliminary Inventory Strategy Comparison
+
+Environment: Local Windows, PostgreSQL, Grafana k6
+Stagger window: 2000 ms
+
+| Workload | Strategy | p95 (ms) | Requests/sec | Oversold |
+|---|---|---:|---:|---:|
+| 500 / 500 | Pessimistic | 1020 | 163.86 | 0 |
+| 500 / 500 | Atomic | 1030 | 161.74 | 0 |
+| 1000 / 1000 | Pessimistic | 3930 | 163.31 | 0 |
+| 1000 / 1000 | Atomic | 4970 | 139.21 | 0 |
+| 1000 / 3 | Pessimistic | 10.07 | 497.86 | 0 |
+| 1000 / 3 | Atomic | 25.82 | 496.66 | 0 |
+
+### Findings
+
+- Both inventory strategies preserved inventory consistency.
+- No overselling was observed.
+- The current atomic implementation did not demonstrate
+  a performance advantage in the preliminary comparison.
+- Additional database reads and entity synchronization
+  are potential sources of overhead.
+
+### Next Optimization
+
+Investigate SQL statement counts and PostgreSQL
+UPDATE ... RETURNING to reduce database round trips.
+
+### Limitations
+
+- Short local benchmarks with staggered requests.
+- Atomic 500/500 values are medians of three runs.
+- Other values represent individual runs.
+- Runtime variability and database contention require
+  further investigation.
+- No definitive performance superiority established.

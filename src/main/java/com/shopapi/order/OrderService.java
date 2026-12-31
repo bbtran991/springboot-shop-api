@@ -28,12 +28,20 @@ import jakarta.persistence.PersistenceContext;
 
 import org.springframework.beans.factory.annotation.Value;
 
+import jakarta.annotation.PostConstruct;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 @Service
 public class OrderService {
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final OrderMapper orderMapper;
+
+    private static final Logger log =
+        LoggerFactory.getLogger(OrderService.class);
     
 
     @Value("${shopapi.inventory.strategy:PESSIMISTIC}")
@@ -309,6 +317,15 @@ public class OrderService {
         }
 
         return product;
+    }
+
+    @PostConstruct
+    private void logInventoryStrategy() {
+
+        log.info(
+            "Active inventory strategy: {}",
+            inventoryStrategy
+        );
     }
 
 }
