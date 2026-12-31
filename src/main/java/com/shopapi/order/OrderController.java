@@ -12,14 +12,21 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+import com.shopapi.idempotency.IdempotentCheckoutService;
+
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
 
     private final OrderService orderService;
+    private final IdempotentCheckoutService idempotentCheckoutService;
 
-    public OrderController(OrderService orderService) {
+    public OrderController(
+            OrderService orderService,
+            IdempotentCheckoutService idempotentCheckoutService
+    ) {
         this.orderService = orderService;
+        this.idempotentCheckoutService = idempotentCheckoutService;
     }
 
     // GET ALL ORDERS
@@ -51,17 +58,36 @@ public class OrderController {
     }
 
     // CREATE ORDER USING TRANSACTIONAL CHECKOUT
+
     @PostMapping
     public ResponseEntity<OrderResponse> createOrder(
+            @RequestHeader(
+                value = "Idempotency-Key",
+                required = false
+            ) String idempotencyKey,
+
             @Valid @RequestBody CreateOrderRequest request
     ) {
-        OrderResponse response =
-                orderService.placeOrder(request);
+
+        OrderResponse response;
+
+        if (idempotencyKey == null) {
+
+            response = orderService.placeOrder(request);
+
+        } else {
+
+            response = idempotentCheckoutService.checkout(
+                idempotencyKey,
+                request
+            );
+        }
 
         return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+            .status(HttpStatus.CREATED)
+            .body(response);
     }
+
 
     // UPDATE ORDER STATUS
     @PatchMapping("/{id}/status")

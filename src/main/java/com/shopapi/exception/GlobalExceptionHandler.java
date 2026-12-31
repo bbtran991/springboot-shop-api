@@ -14,6 +14,8 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.shopapi.idempotency.IdempotencyConflictException;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -94,6 +96,20 @@ public class GlobalExceptionHandler {
             HttpStatus.BAD_REQUEST,
             "NUMERIC_OVERFLOW",
             "A numeric value exceeds the supported range",
+            Map.of()
+        );
+    }
+
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<ApiError> handleIdempotencyConflict(
+            IdempotencyConflictException exception
+    ) {
+
+        return buildError(
+            HttpStatus.CONFLICT,
+            "IDEMPOTENCY_CONFLICT",
+            exception.getMessage(),
             Map.of()
         );
     }

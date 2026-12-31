@@ -7,6 +7,7 @@ import com.shopapi.order.dto.OrderItemResponse;
 
 import com.shopapi.order.exception.InsufficientStockException;
 import com.shopapi.order.exception.ProductNotFoundException;
+import com.shopapi.idempotency.IdempotentCheckoutService;
 
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.http.MediaType;
+
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -25,6 +27,9 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.shopapi.idempotency.IdempotencyConflictException;
+import static org.mockito.ArgumentMatchers.eq;
+
 @WebMvcTest(OrderController.class)
 public class OrderControllerTest {
 
@@ -33,6 +38,9 @@ public class OrderControllerTest {
 
     @MockitoBean
     private OrderService orderService;
+
+    @MockitoBean
+    private IdempotentCheckoutService idempotentCheckoutService;
 
     // ========================================
     // EXISTING GET TESTS
@@ -327,4 +335,153 @@ public class OrderControllerTest {
         .andExpect(jsonPath("$.code")
             .value("NUMERIC_OVERFLOW"));
     }
+
+    @Test
+    void createOrder_withIdempotencyKey_returnsOriginalOrder()
+            throws Exception {
+
+        String key = "checkout-test-001";
+
+        OrderResponse response = new OrderResponse(
+            101,
+            1,
+            "PENDING",
+            new BigDecimal("19.99"),
+            List.of(
+                new OrderItemResponse(
+                    1,
+                    3,
+                    "Test Product",
+                    1,
+                    new BigDecimal("19.99"),
+                    new BigDecimal("19.99")
+                )
+            )
+        );
+
+        when(idempotentCheckoutService.checkout(
+            eq(key),
+            any(CreateOrderRequest.class)
+        )).thenReturn(response);
+
+        String body = """
+            {
+                "customerId": 1,
+                "items": [
+                    {
+                        "productId": 3,
+                        "quantity": 1
+                    }
+                ]
+            }
+            """;
+
+        for (int i = 0; i < 2; i++) {
+
+            mockMvc.perform(
+                post("/api/orders")
+                    .header("Idempotency-Key", key)
+                    .contentType("application/json")
+                    .content(body)
+            )
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.id").value(101))
+            .andExpect(jsonPath("$.status").value("PENDING"))
+            .andExpect(jsonPath("$.totalPrice").value(19.99));
+        }
+
+        verify(idempotentCheckoutService, times(2))
+            .checkout(
+                eq(key),
+                any(CreateOrderRequest.class)
+            );
+
+        verify(orderService, never())
+            .placeOrder(any(CreateOrderRequest.class));
+    }
+
+
+    @Test
+    void createOrder_idempotencyConflict_returns409()
+            throws Exception {
+
+        String key = "checkout-conflict-001";
+
+        when(idempotentCheckoutService.checkout(
+            eq(key),
+            any(CreateOrderRequest.class)
+        )).thenThrow(
+            new IdempotencyConflictException()
+        );
+
+        mockMvc.perform(
+            post("/api/orders")
+                .header("Idempotency-Key", key)
+                .contentType("application/json")
+                .content("""
+                    {
+                        "customerId": 1,
+                        "items": [
+                            {
+                                "productId": 3,
+                                "quantity": 5
+                            }
+                        ]
+                    }
+                    """)
+        )
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.code")
+                .value("IDEMPOTENCY_CONFLICT")
+        );
+
+        verify(orderService, never())
+            .placeOrder(any(CreateOrderRequest.class));
+    }
+
+
+    @Test
+    void createOrder_invalidIdempotencyKey_returns400()
+            throws Exception {
+
+        String invalidKey = "invalid key!";
+
+        when(idempotentCheckoutService.checkout(
+            eq(invalidKey),
+            any(CreateOrderRequest.class)
+        )).thenThrow(
+            new IllegalArgumentException(
+                "Invalid idempotency key."
+            )
+        );
+
+        mockMvc.perform(
+            post("/api/orders")
+                .header("Idempotency-Key", invalidKey)
+                .contentType("application/json")
+                .content("""
+                    {
+                        "customerId": 1,
+                        "items": [
+                            {
+                                "productId": 3,
+                                "quantity": 1
+                            }
+                        ]
+                    }
+                    """)
+        )
+        .andExpect(status().isBadRequest());
+
+        verify(idempotentCheckoutService)
+            .checkout(
+                eq(invalidKey),
+                any(CreateOrderRequest.class)
+            );
+
+        verify(orderService, never())
+            .placeOrder(any(CreateOrderRequest.class));
+    }
+
 }
