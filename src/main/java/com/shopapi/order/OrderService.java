@@ -33,6 +33,8 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.hibernate.Hibernate;
+
 @Service
 public class OrderService {
 
@@ -276,6 +278,10 @@ public class OrderService {
     // ATOMIC INVENTORY PROCESSING
     // ========================================
 
+    // ========================================
+    // OPTIMIZED ATOMIC INVENTORY PROCESSING
+    // ========================================
+
     private Product deductInventoryAtomically(
             Integer productId,
             int quantity
@@ -287,19 +293,18 @@ public class OrderService {
                 quantity
             );
 
-        Product product = productRepository
-            .findById(productId)
-            .orElseThrow(
-                () -> new ProductNotFoundException(
-                    productId
-                )
-            );
-
-        // Synchronize the managed entity with PostgreSQL
-        // after the native inventory update.
-        entityManager.refresh(product);
-
+        // Preserve existing error handling.
         if (affectedRows == 0) {
+
+            Product product = productRepository
+                .findById(productId)
+                .orElseThrow(
+                    () -> new ProductNotFoundException(
+                        productId
+                    )
+                );
+
+            entityManager.refresh(product);
 
             throw new InsufficientStockException(
                 productId,
@@ -314,6 +319,23 @@ public class OrderService {
                 "Unexpected inventory update result: "
                 + affectedRows
             );
+        }
+
+        // Obtain a managed reference after the SQL update.
+        Product product = entityManager.getReference(
+            Product.class,
+            productId
+        );
+
+        if (Hibernate.isInitialized(product)) {
+
+            // The entity may contain stale inventory data.
+            entityManager.refresh(product);
+
+        } else {
+
+            // Load the updated data only once.
+            Hibernate.initialize(product);
         }
 
         return product;

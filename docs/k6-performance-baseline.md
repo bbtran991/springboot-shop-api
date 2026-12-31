@@ -188,3 +188,58 @@ UPDATE ... RETURNING to reduce database round trips.
 - Runtime variability and database contention require
   further investigation.
 - No definitive performance superiority established.
+
+
+## Atomic SQL Query Optimization
+
+### Problem
+
+The original atomic inventory implementation executed
+an additional SELECT statement by refreshing a product
+immediately after loading it from PostgreSQL.
+
+### Solution
+
+Implemented conditional entity synchronization using:
+
+- EntityManager.getReference()
+- Hibernate.isInitialized()
+- Hibernate.initialize()
+- EntityManager.refresh() only when necessary
+
+### Measured Results
+
+| Metric | Before | After | Reduction |
+|---|---:|---:|---:|
+| Inventory SQL statements | 3 | 2 | 33.33% |
+| Product SELECT statements | 2 | 1 | 50% |
+| Single-item checkout SQL statements | 5 | 4 | 20% |
+
+### Correctness Validation
+
+- 119 automated tests passed.
+- Zero test failures, errors, or skipped tests.
+- Transaction rollback behavior preserved.
+- Multi-item checkout behavior preserved.
+- Persistence context synchronization preserved.
+- Historical product price snapshots preserved.
+
+### Measurement Method
+
+The before-and-after SQL traces were collected using
+the same PostgreSQL integration test:
+
+AtomicCheckoutIntegrationTest
+#singleItemCheckout_deductsStockExactlyOnce
+
+Hibernate SQL logging was enabled to inspect statements
+executed during successful single-item checkout.
+
+### Limitations
+
+The measured reduction applies to Hibernate SQL
+statements in the tested checkout scenario.
+
+End-to-end latency and throughput improvements have
+not yet been verified through post-optimization
+load testing.
